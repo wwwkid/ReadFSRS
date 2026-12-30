@@ -12,10 +12,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   ai: {
     enabled: false,
-    provider: 'deepseek',
-    baseUrl: 'https://api.deepseek.com/v1',
+    provider: 'zhipu',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     apiKey: '',
-    model: 'deepseek-chat'
+    model: 'glm-4-flash',
+    useForTranslation: true
   }
 };
 

@@ -61,6 +61,7 @@ export interface VocabItem {
   phrases?: PhraseItem[];
   etymologies?: string[];
   mnemonics?: HomophoneMnemonic[];
+  aiMnemonic?: string;
   synonyms?: string[];
   ukAudio?: string;
   usAudio?: string;
@@ -71,10 +72,11 @@ export interface VocabItem {
 
 export interface AiConfig {
   enabled: boolean;
-  provider: 'deepseek' | 'openai' | 'custom';
+  provider: 'zhipu' | 'deepseek' | 'siliconflow' | 'qwen' | 'openai' | 'custom';
   baseUrl: string;
   apiKey: string;
   model: string;
+  useForTranslation?: boolean;
 }
 
 export type ThemeMode = 'light' | 'eyecare' | 'dark';
@@ -167,8 +169,14 @@ export interface ReadFsrsBridge {
   openDataFolder: () => Promise<{ ok: boolean }>;
   lookupWord: (word: string) => Promise<DictLookupResult>;
   translateText: (
-    text: string
-  ) => Promise<{ translation: string; source?: string; offline?: boolean }>;
+    text: string,
+    aiConfig?: AiConfig
+  ) => Promise<{
+    translation: string;
+    source?: string;
+    offline?: boolean;
+    error?: string;
+  }>;
   findSimilarWords: (word: string) => Promise<SimilarWordItem[]>;
   fetchFeedArticles: (payload: {
     channel: FeedChannel;
@@ -189,11 +197,14 @@ export interface ReadFsrsBridge {
     error?: string;
   }>;
   aiExplain: (payload: {
-    mode: 'word' | 'sentence';
+    mode: 'word' | 'sentence' | 'mnemonic';
     word?: string;
     sentence: string;
     config: AiConfig;
   }) => Promise<string>;
+  aiTestConnection: (
+    config: AiConfig
+  ) => Promise<{ ok: boolean; latencyMs?: number; message: string }>;
   exportAnki: (
     content: string,
     defaultName?: string

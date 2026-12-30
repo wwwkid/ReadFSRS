@@ -489,6 +489,10 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                       })}
                   </div>
 
+                  {currentCard.aiMnemonic && (
+                    <div className="ai-box">{currentCard.aiMnemonic}</div>
+                  )}
+
                   {((currentCard.mnemonics && currentCard.mnemonics.length > 0) ||
                     (currentCard.etymologies && currentCard.etymologies.length > 0)) && (
                     <div className="mnemonic-card">

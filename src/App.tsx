@@ -229,6 +229,7 @@ export const App: React.FC = () => {
     phrases?: VocabItem['phrases'];
     etymologies?: VocabItem['etymologies'];
     mnemonics?: VocabItem['mnemonics'];
+    aiMnemonic?: string;
     synonyms?: VocabItem['synonyms'];
     ukAudio?: string;
     usAudio?: string;
@@ -263,6 +264,7 @@ export const App: React.FC = () => {
                   mnemonics: payload.mnemonics?.length
                     ? payload.mnemonics
                     : v.mnemonics,
+                  aiMnemonic: payload.aiMnemonic || v.aiMnemonic,
                   synonyms: payload.synonyms?.length ? payload.synonyms : v.synonyms,
                   ukAudio: payload.ukAudio || v.ukAudio,
                   usAudio: payload.usAudio || v.usAudio
@@ -287,6 +289,7 @@ export const App: React.FC = () => {
         phrases: payload.phrases,
         etymologies: payload.etymologies,
         mnemonics: payload.mnemonics,
+        aiMnemonic: payload.aiMnemonic,
         synonyms: payload.synonyms,
         ukAudio: payload.ukAudio,
         usAudio: payload.usAudio,

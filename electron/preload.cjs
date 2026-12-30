@@ -6,11 +6,13 @@ contextBridge.exposeInMainWorld('readFsrsApi', {
   getDataPath: () => ipcRenderer.invoke('data:getPath'),
   openDataFolder: () => ipcRenderer.invoke('data:openFolder'),
   lookupWord: (word) => ipcRenderer.invoke('dict:lookup', { word }),
-  translateText: (text) => ipcRenderer.invoke('dict:translate', { text }),
+  translateText: (text, aiConfig) =>
+    ipcRenderer.invoke('dict:translate', { text, aiConfig }),
   findSimilarWords: (word) => ipcRenderer.invoke('dict:similar', { word }),
   fetchFeedArticles: (payload) => ipcRenderer.invoke('import:feed', payload),
   importFromUrl: (url) => ipcRenderer.invoke('import:url', { url }),
   aiExplain: (payload) => ipcRenderer.invoke('ai:explain', payload),
+  aiTestConnection: (config) => ipcRenderer.invoke('ai:test', config),
   exportAnki: (content, defaultName) =>
     ipcRenderer.invoke('export:anki', { content, defaultName }),
   exportBackup: (content) => ipcRenderer.invoke('export:backup', { content }),

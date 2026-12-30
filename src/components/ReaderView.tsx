@@ -65,6 +65,7 @@ interface ReaderViewProps {
     phrases?: PhraseItem[];
     etymologies?: string[];
     mnemonics?: HomophoneMnemonic[];
+    aiMnemonic?: string;
     synonyms?: string[];
     ukAudio?: string;
     usAudio?: string;
@@ -199,9 +200,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   } | null>(null);
   const [translationCache, setTranslationCache] = useState<Record<string, string>>({});
 
-  // AI explain state
-  const [aiLoading, setAiLoading] = useState<'word' | 'sentence' | null>(null);
+  // AI explain & AI mnemonic state
+  const [aiLoading, setAiLoading] = useState<'word' | 'sentence' | 'mnemonic' | null>(null);
   const [aiOutput, setAiOutput] = useState<string>('');
+  const [editAiMnemonic, setEditAiMnemonic] = useState<string>('');
 
   // Drag-selected phrase or sentence
   const [dragSelection, setDragSelection] = useState<{
@@ -306,6 +308,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     setStandaloneTranslation(null);
     setDragSelection(null);
     setAiOutput('');
+    setEditAiMnemonic('');
   }
 
   useEffect(() => {
@@ -345,6 +348,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       setEditZh(existing.zhMeaning);
       setEditPhonetic(existing.phonetic);
       setEditNotes(existing.notes || '');
+      setEditAiMnemonic(existing.aiMnemonic || '');
       if (existing.sentence) {
         setEditSentence(sentence || existing.sentence);
       }
@@ -389,6 +393,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     setEditZh('');
     setEditPhonetic('');
     setEditNotes('');
+    setEditAiMnemonic('');
     setLookupResult(null);
     setLookupLoading(true);
 
@@ -429,7 +434,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     if (!window.readFsrsApi) return;
     setTranslatingSentence(true);
     try {
-      const res = await window.readFsrsApi.translateText(clean);
+      const res = await window.readFsrsApi.translateText(clean, settings.ai);
       if (res.translation) {
         setTranslationCache((prev) => ({ ...prev, [clean]: res.translation }));
         if (standalone) {
@@ -438,7 +443,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           setSentenceTranslation(res.translation);
         }
       } else {
-        onNotify('整句翻译暂未连通，请检查网络连接后重试');
+        onNotify(res.error || '整句翻译暂未连通，可在设置中配置国内 AI 精翻或检查代理');
       }
     } catch {
       onNotify('整句翻译失败，请稍后重试');
@@ -457,12 +462,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
     setTranslatingEnDefs(true);
     try {
-      const res = await window.readFsrsApi.translateText(joined);
+      const res = await window.readFsrsApi.translateText(joined, settings.ai);
       if (res.translation) {
         setTranslationCache((prev) => ({ ...prev, [joined]: res.translation }));
         setEnDefsTranslation(res.translation);
       } else {
-        onNotify('英文释义翻译失败，请检查网络');
+        onNotify(res.error || '英文释义翻译失败，请检查网络或 AI 配置');
       }
     } catch {
       onNotify('英文释义翻译失败');
@@ -475,11 +480,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     if (translationCache[paraText] || !window.readFsrsApi) return;
     setTranslatingParas((prev) => ({ ...prev, [paraKey]: true }));
     try {
-      const res = await window.readFsrsApi.translateText(paraText);
+      const res = await window.readFsrsApi.translateText(paraText, settings.ai);
       if (res.translation) {
         setTranslationCache((prev) => ({ ...prev, [paraText]: res.translation }));
       } else {
-        onNotify('段落翻译暂未连通，请点击「重译」重试');
+        onNotify(res.error || '段落翻译暂未连通，可配置国内 AI 精翻或点击重译');
       }
     } catch {
       onNotify('段落翻译失败，请稍后重试');
@@ -580,14 +585,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     });
   }
 
-  async function handleAiExplain(mode: 'word' | 'sentence') {
+  async function handleAiExplain(mode: 'word' | 'sentence' | 'mnemonic') {
     if (!window.readFsrsApi) return;
     if (!settings.ai.apiKey.trim()) {
-      onNotify('请先在左侧「设置」中填入 AI API Key（支持 DeepSeek / OpenAI）');
+      onNotify('请先在左侧「设置与备份」中填入 AI API Key（推荐免费智谱 GLM-4-Flash 或 DeepSeek）');
       return;
     }
     setAiLoading(mode);
-    setAiOutput('');
+    if (mode !== 'mnemonic') setAiOutput('');
     try {
       const result = await window.readFsrsApi.aiExplain({
         mode,
@@ -595,7 +600,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         sentence: editSentence || selectedSentence,
         config: settings.ai
       });
-      setAiOutput(result);
+      if (mode === 'mnemonic') {
+        setEditAiMnemonic(result);
+        onNotify('AI 助记已生成，点击下方保存按钮即可同步到 FSRS 复习卡片');
+      } else {
+        setAiOutput(result);
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'AI 请求失败');
     } finally {
@@ -618,6 +628,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       phrases: lookupResult?.phrases || activeVocabItem?.phrases,
       etymologies: lookupResult?.etymologies || activeVocabItem?.etymologies,
       mnemonics: lookupResult?.mnemonics || activeVocabItem?.mnemonics,
+      aiMnemonic: editAiMnemonic.trim() || activeVocabItem?.aiMnemonic,
       synonyms: lookupResult?.synonyms || activeVocabItem?.synonyms,
       ukAudio: lookupResult?.ukAudio || activeVocabItem?.ukAudio,
       usAudio: lookupResult?.usAudio || activeVocabItem?.usAudio
@@ -919,7 +930,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 onClick={toggleAllParagraphsBilingual}
               >
                 <Languages size={13} />
-                全文双语
+                {settings.ai.useForTranslation !== false && settings.ai.apiKey.trim()
+                  ? '全文 AI 精翻'
+                  : '全文双语'}
               </button>
             )}
             <button
@@ -1443,16 +1456,46 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               </div>
             )}
 
-            {/* Free Mnemonics & Etymology (no AI API required) */}
-            {((lookupResult?.mnemonics && lookupResult.mnemonics.length > 0) ||
-              (lookupResult?.etymologies && lookupResult.etymologies.length > 0)) && (
-              <div>
-                <div className="field-label">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    <Lightbulb size={13} color="#d97706" />
-                    助记与词根词源（免费）
-                  </span>
+            {/* Free Mnemonics & Etymology + AI Mnemonic */}
+            <div>
+              <div className="field-label">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Lightbulb size={13} color="#d97706" />
+                  助记与词根词源
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-soft"
+                  style={{ padding: '2px 8px', fontSize: 11 }}
+                  disabled={aiLoading !== null}
+                  onClick={() => handleAiExplain('mnemonic')}
+                >
+                  <Sparkles size={12} />
+                  {aiLoading === 'mnemonic' ? 'AI 生成助记中...' : 'AI 助记'}
+                </button>
+              </div>
+
+              {editAiMnemonic && (
+                <div className="ai-box" style={{ marginBottom: 8 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 4,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      opacity: 0.85
+                    }}
+                  >
+                    <span>AI 专属助记（保存生词时自动同步到复习卡片）</span>
+                  </div>
+                  {editAiMnemonic}
                 </div>
+              )}
+
+              {((lookupResult?.mnemonics && lookupResult.mnemonics.length > 0) ||
+                (lookupResult?.etymologies && lookupResult.etymologies.length > 0)) ? (
                 <div className="mnemonic-card">
                   {lookupResult?.mnemonics?.map((m, idx) => (
                     <div key={`mn-${idx}`} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -1488,8 +1531,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              ) : (
+                !editAiMnemonic && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    词典暂未收录该词助记，可点右上角「AI 助记」一键生成词根与形象记忆法。
+                  </div>
+                )
+              )}
+            </div>
 
             {/* Common Phrases / Collocations */}
             {lookupResult?.phrases && lookupResult.phrases.length > 0 && (

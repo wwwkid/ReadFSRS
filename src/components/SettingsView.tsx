@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, FolderOpen, Upload, Sparkles } from 'lucide-react';
-import { AppData, AppSettings } from '../types';
+import { Download, FolderOpen, Upload, Sparkles, PlugZap } from 'lucide-react';
+import { AiConfig, AppData, AppSettings } from '../types';
 
 interface SettingsViewProps {
   data: AppData;
@@ -9,12 +9,32 @@ interface SettingsViewProps {
   onNotify: (msg: string) => void;
 }
 
-const AI_PRESETS = {
+const AI_PRESETS: Record<
+  Exclude<AiConfig['provider'], 'custom'>,
+  { label: string; baseUrl: string; model: string }
+> = {
+  zhipu: {
+    label: '智谱 GLM-4-Flash（免费）',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4-flash'
+  },
   deepseek: {
+    label: 'DeepSeek（高性价比）',
     baseUrl: 'https://api.deepseek.com/v1',
     model: 'deepseek-chat'
   },
+  siliconflow: {
+    label: '硅基流动 SiliconFlow',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'Qwen/Qwen2.5-7B-Instruct'
+  },
+  qwen: {
+    label: '通义千问 Qwen',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus'
+  },
   openai: {
+    label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini'
   }
@@ -28,10 +48,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const { settings } = data;
   const [dataPath, setDataPath] = useState<string>('');
+  const [testingAi, setTestingAi] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
     window.readFsrsApi?.getDataPath().then(setDataPath).catch(() => {});
   }, []);
+
+  async function handleTestAi() {
+    if (!window.readFsrsApi) return;
+    if (!settings.ai.apiKey.trim()) {
+      onNotify('请先填入 API Key 再测试');
+      return;
+    }
+    setTestingAi(true);
+    setTestResult(null);
+    try {
+      const res = await window.readFsrsApi.aiTestConnection(settings.ai);
+      setTestResult(res);
+    } finally {
+      setTestingAi(false);
+    }
+  }
 
   async function handleBackup() {
     if (!window.readFsrsApi) return;
@@ -119,48 +157,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* AI Context Assistant */}
+        {/* AI Context Assistant & Academic Translation */}
         <div className="card-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Sparkles size={16} color="var(--accent)" />
-              AI 语境释义与长难句拆解（可选）
-            </h3>
-            <div className="row-gap">
+          <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Sparkles size={16} color="var(--accent)" />
+            AI 精翻、AI 助记与长难句拆解（国内直连，无需代理）
+          </h3>
+
+          <div className="row-gap" style={{ gap: 6 }}>
+            {(
+              Object.entries(AI_PRESETS) as Array<
+                [Exclude<AiConfig['provider'], 'custom'>, { label: string; baseUrl: string; model: string }]
+              >
+            ).map(([key, preset]) => (
               <button
-                className="btn btn-sm"
+                key={key}
+                type="button"
+                className={`btn btn-sm ${settings.ai.provider === key ? 'btn-soft' : ''}`}
                 onClick={() =>
                   onUpdateSettings({
                     ai: {
                       ...settings.ai,
-                      provider: 'deepseek',
-                      ...AI_PRESETS.deepseek
+                      provider: key,
+                      baseUrl: preset.baseUrl,
+                      model: preset.model
                     }
                   })
                 }
               >
-                填入 DeepSeek 预设
+                {preset.label}
               </button>
-              <button
-                className="btn btn-sm"
-                onClick={() =>
-                  onUpdateSettings({
-                    ai: {
-                      ...settings.ai,
-                      provider: 'openai',
-                      ...AI_PRESETS.openai
-                    }
-                  })
-                }
-              >
-                填入 OpenAI 预设
-              </button>
-            </div>
+            ))}
           </div>
 
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            不填也不影响日常查词与背诵；填入任何 OpenAI 兼容接口（如 DeepSeek、通义千问、OpenAI 等）后，可在阅读面板一键调用「AI 语境词义 + 雅思同义替换」与「AI 拆解长难句」。Key 仅保存在你本机。
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+            推荐：<strong>零成本</strong>首选 <strong>智谱 GLM-4-Flash</strong>（完全免费、国内直连）；追求<strong>最高学术翻译与助记质量</strong>首选 <strong>DeepSeek</strong>（充几块钱够用整个备考期）。Key 仅保存在你的本机。
           </div>
+
+          <label className="check-label" style={{ fontSize: 13, fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              checked={settings.ai.useForTranslation !== false}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ai: { ...settings.ai, useForTranslation: e.target.checked }
+                })
+              }
+            />
+            整句翻译 / 段落双语对照 / 英文释义翻译 优先使用 AI 精翻（已填 Key 时生效，国内直连不卡顿）
+          </label>
 
           <div>
             <div className="field-label">API Base URL</div>
@@ -172,7 +217,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   ai: { ...settings.ai, baseUrl: e.target.value }
                 })
               }
-              placeholder="https://api.deepseek.com/v1"
+              placeholder="https://open.bigmodel.cn/api/paas/v4"
             />
           </div>
 
@@ -185,10 +230,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={settings.ai.apiKey}
                 onChange={(e) =>
                   onUpdateSettings({
-                    ai: { ...settings.ai, apiKey: e.target.value, enabled: Boolean(e.target.value.trim()) }
+                    ai: {
+                      ...settings.ai,
+                      apiKey: e.target.value,
+                      enabled: Boolean(e.target.value.trim())
+                    }
                   })
                 }
-                placeholder="sk-..."
+                placeholder="粘贴你的 API Key..."
               />
             </div>
             <div style={{ flex: 1 }}>
@@ -201,9 +250,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ai: { ...settings.ai, model: e.target.value }
                   })
                 }
-                placeholder="deepseek-chat"
+                placeholder="glm-4-flash / deepseek-chat"
               />
             </div>
+          </div>
+
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={testingAi}
+              onClick={handleTestAi}
+            >
+              <PlugZap size={14} />
+              {testingAi ? '正在测试连接与试翻...' : '测试 API 连通性'}
+            </button>
+            {testResult && (
+              <span
+                style={{
+                  fontSize: 12,
+                  color: testResult.ok ? '#16a34a' : 'var(--danger)',
+                  fontWeight: 600
+                }}
+              >
+                {testResult.message}
+              </span>
+            )}
           </div>
         </div>
 

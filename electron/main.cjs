@@ -353,31 +353,27 @@ function splitTextIntoChunks(text, maxChars) {
 
 async function translateChunkGooglePost(chunk) {
   const body = new URLSearchParams({ q: chunk }).toString();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const data = await fetchJsonWithTimeout(
-        'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
-          },
-          body
+  try {
+    const data = await fetchJsonWithTimeout(
+      'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
         },
-        10000
-      );
-      if (Array.isArray(data?.[0])) {
-        const text = data[0]
-          .map((seg) => (Array.isArray(seg) ? seg[0] : ''))
-          .join('')
-          .trim();
-        if (text) return text;
-      }
-    } catch {
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 250));
-      }
+        body
+      },
+      5500
+    );
+    if (Array.isArray(data?.[0])) {
+      const text = data[0]
+        .map((seg) => (Array.isArray(seg) ? seg[0] : ''))
+        .join('')
+        .trim();
+      if (text) return text;
     }
+  } catch {
+    // fast fail to avoid 20s stalls when Google is unreachable without proxy
   }
   return '';
 }
@@ -391,7 +387,7 @@ async function translateChunkMyMemory(chunk) {
       const mm = await fetchJsonWithTimeout(
         `https://api.mymemory.translated.net/get?q=${encodeURIComponent(sub)}&langpair=en|zh-CN`,
         {},
-        7000
+        5000
       );
       const translated = String(mm?.responseData?.translatedText || '').trim();
       const upper = translated.toUpperCase();
@@ -412,10 +408,71 @@ async function translateChunkMyMemory(chunk) {
   return parts.join('');
 }
 
-async function translateTextOnline(rawText) {
+async function translateTextWithAi(cleanText, config) {
+  const baseUrl = String(config?.baseUrl || '').trim().replace(/\/+$/, '');
+  const apiKey = String(config?.apiKey || '').trim();
+  const model = String(config?.model || '').trim() || 'glm-4-flash';
+  if (!baseUrl || !apiKey) return null;
+
+  const endpoint = baseUrl.endsWith('/chat/completions')
+    ? baseUrl
+    : `${baseUrl}/chat/completions`;
+
+  const res = await fetchJsonWithTimeout(
+    endpoint,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        messages: [
+          {
+            role: 'system',
+            content:
+              '你是一位资深学术英译中翻译专家（精通雅思学术阅读、考博英语与计算机论文）。请将用户提供的英文准确、流畅、地道地翻译成简体中文。直接输出译文，不要加任何前言、解释或引号；保留原有的换行分段结构。'
+          },
+          { role: 'user', content: cleanText }
+        ]
+      })
+    },
+    22000
+  );
+
+  const text = res?.choices?.[0]?.message?.content;
+  return text ? String(text).trim() : null;
+}
+
+async function translateTextOnline(rawText, aiConfig) {
   const clean = String(rawText || '').trim();
   if (!clean) return { translation: '' };
 
+  // Prefer AI academic translation if user configured API Key & enabled AI translation
+  if (aiConfig?.useForTranslation && aiConfig?.apiKey?.trim() && aiConfig?.baseUrl?.trim()) {
+    try {
+      const aiText = await translateTextWithAi(clean, aiConfig);
+      if (aiText) {
+        return { translation: aiText, source: 'ai' };
+      }
+    } catch (err) {
+      // Fall back to free translator if AI call transiently fails, but keep error info
+      const fallback = await translateTextFree(clean);
+      if (fallback.translation) return fallback;
+      return {
+        translation: '',
+        offline: true,
+        error: err?.message || 'AI 翻译调用失败'
+      };
+    }
+  }
+
+  return await translateTextFree(clean);
+}
+
+async function translateTextFree(clean) {
   // Preserve paragraph breaks if multi-line input (e.g., English definitions list)
   const lines = clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const outLines = [];
@@ -943,10 +1000,16 @@ async function callAiExplain({ mode, word, sentence, config }) {
   const systemPrompt =
     '你是一位精通雅思学术英语和计算机博士学术阅读的英语教练。请用简洁清晰的中文回复，直接给重点，不要寒暄。';
 
-  const userPrompt =
-    mode === 'sentence'
-      ? `请帮我拆解下面这句英文长难句（面向雅思阅读与考博英语）：\n\n原句：${sentence}\n\n请按以下格式简明输出：\n1. 自然中文翻译\n2. 主干与从句结构拆解\n3. 值得积累的 2-3 个高频词/表达（附中文义）`
-      : `请结合下面这句话的语境，解释单词/短语 "${word}"：\n\n原句：${sentence || '（无原句）'}\n\n请按以下格式简明输出：\n1. 在本句中最贴切的中文释义（1句话）\n2. 词性、核心词根/助记或常见搭配\n3. 雅思/学术阅读中的常见同义替换（2-3个英文词）`;
+  let userPrompt = '';
+  if (mode === 'sentence') {
+    userPrompt = `请帮我拆解下面这句英文长难句（面向雅思阅读与考博英语）：\n\n原句：${sentence}\n\n请按以下格式简明输出：\n1. 地道自然中文翻译\n2. 主干与从句结构拆解\n3. 值得积累的 2-3 个高频词/表达（附中文义）`;
+  } else if (mode === 'mnemonic') {
+    userPrompt = `请为英文单词/短语 "${word}" 设计高效、好记、不尬的中文助记法${
+      sentence ? `（它在原句中的用法：${sentence}）` : ''
+    }。\n\n请按以下格式简明输出（总字数控制在 160 字以内）：\n1. 【词根词缀/构词拆解】：清晰拆分词根词缀或演变逻辑\n2. 【画面/谐音巧记】：一句直观生动、一眼就能记住的联想记忆法\n3. 【易混区分/高频搭配】：如有形近词一句话区分，否则给 1-2 个最实用搭配`;
+  } else {
+    userPrompt = `请结合下面这句话的语境，解释单词/短语 "${word}"：\n\n原句：${sentence || '（无原句）'}\n\n请按以下格式简明输出：\n1. 在本句中最贴切的中文释义（1句话）\n2. 词性、核心词根/助记或常见搭配\n3. 雅思/学术阅读中的常见同义替换（2-3个英文词）`;
+  }
 
   const res = await fetchJsonWithTimeout(
     endpoint,
@@ -1010,8 +1073,8 @@ app.whenReady().then(() => {
     return await lookupWordOnline(word);
   });
 
-  ipcMain.handle('dict:translate', async (_event, { text }) => {
-    return await translateTextOnline(text);
+  ipcMain.handle('dict:translate', async (_event, { text, aiConfig }) => {
+    return await translateTextOnline(text, aiConfig);
   });
 
   ipcMain.handle('dict:similar', async (_event, { word }) => {
@@ -1028,6 +1091,26 @@ app.whenReady().then(() => {
 
   ipcMain.handle('ai:explain', async (_event, payload) => {
     return await callAiExplain(payload);
+  });
+
+  ipcMain.handle('ai:test', async (_event, config) => {
+    const start = Date.now();
+    try {
+      const tr = await translateTextWithAi('Knowledge grows through consistent reading.', config);
+      if (!tr) {
+        return { ok: false, message: '接口返回为空，请检查模型名称是否正确。' };
+      }
+      return {
+        ok: true,
+        latencyMs: Date.now() - start,
+        message: `连接成功（${Date.now() - start}ms）· 试翻结果：${tr}`
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: `连接失败：${err?.message || '请检查 API 地址、Key 或模型名称'}`
+      };
+    }
   });
 
   ipcMain.handle('export:anki', async (_event, { content, defaultName }) => {
